@@ -76,13 +76,13 @@ Sentiment AI reads repositories exclusively via GitHub's REST API (`GET /repos/:
 ## Supabase Free-Tier Setup
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. Open the **SQL Editor** and execute the latest `supabase/schema.sql` (including the `app_settings` table).
+2. Open the **SQL Editor** and execute the latest `supabase/schema.sql` (including the `app_settings` and `rate_limit_buckets` tables and the `consume_rate_limit` function).
 3. Add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to your server environment variables. Use the service-role key only on the server; never expose it to the browser. The current schema scopes inspection rows and settings by `owner_id`; run the complete migration before enabling multi-principal access. Existing legacy rows are assigned to the `owner` principal.
 4. Production and Vercel environments fail closed when Supabase persistence is not configured. Local JSON persistence is development-only. Supabase errors are surfaced instead of silently falling back to ephemeral storage.
 
 ---
 
-## Security and CI verification\n\nGitHub Actions runs TypeScript checks, automated tests, a production build, and a Gitleaks full-history secret scan on pushes and pull requests to `main`. The API rate limiter is process-local; for horizontally scaled production deployments, put a shared rate-limit store or edge/WAF limit in front of the service. Multi-principal isolation depends on assigning a unique random token to each principal and keeping the JSON token map server-side.\n\n## Deploying to Vercel
+## Security and CI verification\n\nGitHub Actions runs TypeScript checks, automated tests, a production build, and a Gitleaks full-history secret scan on pushes and pull requests to `main`. Production API throttling uses an atomic Supabase RPC so request bursts are counted across serverless instances; local development falls back to an in-memory limiter. The `rate_limit_buckets` table and `consume_rate_limit` function are included in the schema migration. Multi-principal isolation depends on assigning a unique random token to each principal and keeping the JSON token map server-side.\n\n## Deploying to Vercel
 
 1. Push the repository to GitHub and import it into Vercel.
 2. Before any deployment, add `SENTIMENT_AI_ACCESS_TOKEN`, `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` in **Project Settings > Environment Variables**. Add `GITHUB_TOKEN` only if private repository access is required.
