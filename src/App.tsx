@@ -84,12 +84,17 @@ export default function App() {
     let active = true;
     async function checkAccess() {
       const token = sessionStorage.getItem('sentiment-ai-access-token') || '';
-      if (token && await verifyAccessToken(token)) {
-        if (active) setAuthenticated(true);
-      } else if (token) {
-        sessionStorage.removeItem('sentiment-ai-access-token');
+      try {
+        if (token && await verifyAccessToken(token)) {
+          if (active) setAuthenticated(true);
+        } else if (token) {
+          sessionStorage.removeItem('sentiment-ai-access-token');
+        }
+      } catch {
+        if (active) setAuthError('Unable to verify the saved access token. Check the server connection.');
+      } finally {
+        if (active) setAuthChecking(false);
       }
-      if (active) setAuthChecking(false);
     }
     checkAccess();
     return () => { active = false; };
