@@ -65,4 +65,5 @@ alter table public.app_settings add column if not exists owner_id text;
 update public.app_settings set owner_id = 'owner' where owner_id is null;
 alter table public.app_settings alter column owner_id set not null;
 alter table public.app_settings drop constraint if exists app_settings_pkey;
+alter table public.app_settings drop column if exists id;
 alter table public.app_settings add primary key (owner_id);
