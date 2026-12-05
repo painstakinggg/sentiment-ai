@@ -99,9 +99,9 @@ function normalizeSeverity(val: string): Severity {
   return 'Low';
 }
 
-function normalizeConfidence(val: string): 'Verified' | 'High' | 'Moderate' {
+function normalizeConfidence(val: string, sourceTool: InspectionFinding['sourceTool']): 'Verified' | 'High' | 'Moderate' {
+  if (sourceTool === 'gitleaks_cli' || sourceTool === 'semgrep_cli') return 'Verified';
   const lower = (val || '').toLowerCase();
-  if (lower === 'verified') return 'Verified';
   if (lower === 'high') return 'High';
   return 'Moderate';
 }
@@ -174,7 +174,7 @@ function validateAndBindEvidence(
       sourceTool,
       description: item.description.trim(),
       recommendation: item.recommendation.trim(),
-      confidence: normalizeConfidence(item.confidence),
+      confidence: normalizeConfidence(item.confidence, sourceTool),
       evidence: {
         filePath: matchedFile.path,
         lineStart: safeStart,
@@ -211,36 +211,16 @@ function deduplicateFindings(allFindings: InspectionFinding[]): {
   const groups: DuplicateGroup[] = [];
 
   for (const candidate of sorted) {
-    const candTokens = new Set(
-      candidate.title
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter((w) => w.length > 3)
-    );
-
     const match = kept.find((existing) => {
       if (existing.evidence.filePath !== candidate.evidence.filePath) return false;
       const lineOverlap =
-        Math.abs(existing.evidence.lineStart - candidate.evidence.lineStart) <= 6 ||
-        (candidate.evidence.lineStart >= existing.evidence.lineStart &&
-          candidate.evidence.lineStart <= existing.evidence.lineEnd);
+        candidate.evidence.lineStart <= existing.evidence.lineEnd &&
+        existing.evidence.lineStart <= candidate.evidence.lineEnd;
       if (!lineOverlap) return false;
-
-      const existTokens = new Set(
-        existing.title
-          .toLowerCase()
-          .replace(/[^a-z0-9\s]/g, ' ')
-          .split(/\s+/)
-          .filter((w) => w.length > 3)
-      );
-      let overlapCount = 0;
-      for (const tok of candTokens) {
-        if (existTokens.has(tok)) overlapCount++;
-      }
-      const sameCategory =
-        existing.category.toLowerCase() === candidate.category.toLowerCase();
-      return overlapCount >= 2 || sameCategory || Math.abs(existing.evidence.lineStart - candidate.evidence.lineStart) <= 2;
+      const sameRule = Boolean(existing.ruleId && candidate.ruleId && existing.ruleId === candidate.ruleId);
+      const normalizeTitle = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const sameTitle = normalizeTitle(existing.title) === normalizeTitle(candidate.title);
+      return sameRule || sameTitle;
     });
 
     if (match) {
