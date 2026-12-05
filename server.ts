@@ -35,7 +35,7 @@ export function createApp() {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb', strict: true }));
-  const apiRateLimit = createRateLimit(60_000, 20);
+  const apiRateLimit = createRateLimit(60_000, 10);
   const authRateLimit = createRateLimit(5 * 60_000, 10);
 
   app.use('/api', (req: Request, res: Response, next) => {
