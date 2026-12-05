@@ -44,7 +44,7 @@ async function readLocalStore(): Promise<PersistedPayload> {
     const raw = await fs.readFile(STORE_FILE, 'utf8');
     const parsed = JSON.parse(raw) as Partial<PersistedPayload> & { inspections?: InspectionRecord[]; settings?: InspectionSettings };
     // Legacy shared records are quarantined under a legacy owner and are never exposed to authenticated principals.
-    const owners = parsed.owners && typeof parsed.owners === 'object' ? parsed.owners : {};
+    const owners: Record<string, OwnerStore> = parsed.owners && typeof parsed.owners === 'object' ? parsed.owners : {};
     if (!parsed.owners && Array.isArray(parsed.inspections)) {
       owners.legacy = { inspections: parsed.inspections, settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) } };
     }
