@@ -80,6 +80,16 @@ test('HTTP auth, cross-principal IDOR isolation, and burst throttling', { skip: 
     });
     assert.equal(malformedSettings.status, 400);
 
+    const malformedJson = await fetch(base + '/api/inspections/run', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + tokenA, 'Content-Type': 'application/json' },
+      body: '{\"repo\":',
+    });
+    assert.equal(malformedJson.status, 400);
+    const malformedBody = await malformedJson.text();
+    assert.ok(malformedBody.includes('Malformed request payload.'));
+    assert.ok(!malformedBody.includes('SyntaxError') && !malformedBody.includes('stack'));
+
     const results: number[] = [];
     for (let i = 0; i < 20; i++) {
       const response = await fetch(base + '/api/inspections/run', {
