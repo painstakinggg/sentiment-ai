@@ -46,16 +46,19 @@ export function createApp() {
 
   app.use('/api', (req: Request, res: Response, next) => {
     if (req.path === '/health') return next();
-    const key = req.ip || req.socket.remoteAddress || 'unknown';
-    const result = req.path === '/auth/verify'
-      ? authRateLimit(key)
-      : apiRateLimit(key);
-    if (!result.allowed) {
-      res.setHeader('Retry-After', String(result.retryAfterSeconds));
-      res.status(429).json({ error: 'Too many requests. Please retry after the indicated delay.' });
-      return;
-    }
-    next();
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const scope = req.path === '/auth/verify' ? 'auth' : 'api';
+    const limiter = scope === 'auth' ? authRateLimit : apiRateLimit;
+    void limiter(scope + ':' + clientIp).then((result) => {
+      if (!result.allowed) {
+        res.setHeader('Retry-After', String(result.retryAfterSeconds));
+        res.status(429).json({ error: 'Too many requests. Please retry after the indicated delay.' });
+        return;
+      }
+      next();
+    }).catch(() => {
+      res.status(503).json({ error: 'Request protection is temporarily unavailable.' });
+    });
   });
 
   app.use(express.json({ limit: '1mb', strict: true }));
