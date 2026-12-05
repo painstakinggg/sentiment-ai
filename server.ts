@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createRateLimit, isPlainObject, resolveAccessPrincipal, validateInspectionInput } from './server/security.ts';
+import { createRateLimit, isPlainObject, resolveAccessPrincipal, validateInspectionInput, validateSettingsInput } from './server/security.ts';
 import type {
   AgentProgressState,
   AgentRole,
@@ -142,7 +142,12 @@ export function createApp() {
   });
 
   app.put('/api/settings', async (req: Request, res: Response) => {
-    const updated = await updateSettings(isPlainObject(req.body) ? req.body as Partial<InspectionSettings> : {}, principalId(req));
+    const settingsInput = validateSettingsInput(req.body);
+    if (!settingsInput) {
+      res.status(400).json({ error: 'Invalid settings payload.' });
+      return;
+    }
+    const updated = await updateSettings(settingsInput as Partial<InspectionSettings>, principalId(req));
     res.json(updated);
   });
 
@@ -223,7 +228,7 @@ export function createApp() {
 
   app.post('/api/github/inspect-preview', async (req: Request, res: Response) => {
     try {
-      if (!isPlainObject(req.body) || typeof req.body.repo !== 'string' || req.body.repo.length > 255 ||
+      if (!isPlainObject(req.body) || Object.keys(req.body).some((key) => !['repo', 'branch'].includes(key)) || typeof req.body.repo !== 'string' || req.body.repo.trim().length < 3 || req.body.repo.length > 255 ||
           (req.body.branch !== undefined && (typeof req.body.branch !== 'string' || req.body.branch.length > 255))) {
         res.status(400).json({ error: 'Invalid repository preview request.' });
         return;
