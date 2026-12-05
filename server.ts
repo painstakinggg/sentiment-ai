@@ -215,6 +215,7 @@ export function createApp() {
         files: tree.files.slice(0, 120),
         totalInspectableCount: tree.files.length,
         totalTreeCount: tree.totalTreeCount,
+        treeTruncated: tree.truncated,
         rateLimitRemaining: tree.rateLimitRemaining ?? rateLimitRemaining,
       });
     } catch (err: unknown) {
@@ -328,6 +329,7 @@ export function createApp() {
           filesFetchedCount: fetched.files.length,
           filesAnalyzedCount: fetched.files.length,
           totalTreeCount: tree.totalTreeCount,
+          treeTruncated: tree.truncated,
           rateLimitRemaining: fetched.rateLimitRemaining ?? tree.rateLimitRemaining ?? rateLimitRemaining,
         },
       };
