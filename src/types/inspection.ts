@@ -124,6 +124,7 @@ export interface ScannerExecutionMeta {
   filesFetchedCount: number;
   filesAnalyzedCount: number;
   totalTreeCount: number;
+  treeTruncated?: boolean;
   rateLimitRemaining?: number;
 }
 
