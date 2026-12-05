@@ -175,7 +175,7 @@ export async function fetchRepositoryTree(
   owner: string,
   repo: string,
   branch: string
-): Promise<{ files: RepositoryFileNode[]; totalTreeCount: number; rateLimitRemaining?: number }> {
+): Promise<{ files: RepositoryFileNode[]; totalTreeCount: number; truncated: boolean; rateLimitRemaining?: number }> {
   const url = `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`;
   const res = await fetch(url, { headers: getGitHubHeaders() });
   const rateLimitRemaining = parseRateLimit(res.headers);
@@ -201,6 +201,7 @@ export async function fetchRepositoryTree(
   return {
     files: blobs,
     totalTreeCount: rawTree.length,
+    truncated: Boolean(data.truncated),
     rateLimitRemaining,
   };
 }
