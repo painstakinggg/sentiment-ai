@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { InspectionRecord, InspectionSettings } from '../../src/types/inspection.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), '.sentiment-data');
+const DATA_DIR = path.resolve(process.env.SENTIMENT_AI_DATA_DIR || path.join(process.cwd(), '.sentiment-data'));
 const STORE_FILE = path.join(DATA_DIR, 'inspections.json');
 
 interface OwnerStore {
