@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRateLimit, isPlainObject, resolveAccessPrincipal, validateInspectionInput } from '../server/security.ts';
+import { createRateLimit, isPlainObject, resolveAccessPrincipal, validateInspectionInput, validateSettingsInput } from '../server/security.ts';
 
 test('separate access tokens resolve to separate principals', () => {
   const previous = process.env.SENTIMENT_AI_ACCESS_TOKENS;
@@ -38,4 +38,8 @@ test('inspection payload validation rejects malformed and oversized input', () =
   assert.equal(validateInspectionInput({ repo: 'x'.repeat(256) }), null);
   assert.equal(validateInspectionInput({ repo: 'owner/repo', selectedPaths: Array(101).fill('src/a.ts') }), null);
   assert.equal(validateInspectionInput({ repo: 'owner/repo', selectedPaths: ['x'.repeat(501)] }), null);
+  assert.equal(validateInspectionInput({ repo: 'owner/repo', unexpected: true }), null);
+  assert.equal(validateSettingsInput({ maxFilesToInspect: 12, enableSemgrepAdapter: true })?.maxFilesToInspect, 12);
+  assert.equal(validateSettingsInput({ enableSemgrepAdapter: 'yes' }), null);
+  assert.equal(validateSettingsInput({ isAdmin: true }), null);
 });
