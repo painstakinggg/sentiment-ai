@@ -22,9 +22,9 @@ Sentiment AI coordinates four specialized nodes in `server/agents/graph.ts`:
 - **Frontend:** React 19, TypeScript, Tailwind CSS v4, Lucide Icons
 - **Backend:** Node.js + Express (`server.ts`) with Server-Sent Events (SSE) progress streaming
 - **Agent Orchestration:** `@langchain/langgraph` & `@langchain/core`
-- **AI Model Integration:** `@google/genai` (free-tier compatible `gemini-4-hydrogen` and `gemini-3.1-flash-lite`)
+- **AI Model Integration:** `@google/genai`; model access and quotas depend on the Google AI Studio project and selected model
 - **Static & Secret Scanners:** Gitleaks (`server/scanners/gitleaks.ts`) & Semgrep (`server/scanners/semgrep.ts`)
-- **Database:** Supabase PostgreSQL (`supabase/schema.sql`) with transparent local file fallback (`.sentiment-data/inspections.json`)
+- **Database:** Supabase PostgreSQL for production persistence; local JSON storage is development-only
 - **Deployment:** Node.js server or Vercel (`vercel.json` + `api/index.ts`)
 
 ---
@@ -35,9 +35,10 @@ Copy `.env.example` to `.env` (all secrets remain strictly server-side; never ex
 
 ```bash
 GEMINI_API_KEY="your-gemini-api-key"
+SENTIMENT_AI_ACCESS_TOKEN="generate-a-long-random-secret" # Required; protects all workspace APIs
 GITHUB_TOKEN=""                  # Optional read-only PAT for higher rate limits / private repos
-SUPABASE_URL=""                  # Optional Supabase project URL
-SUPABASE_SERVICE_ROLE_KEY=""     # Optional Supabase service role key
+SUPABASE_URL="your-supabase-project-url" # Required for production persistence
+SUPABASE_SERVICE_ROLE_KEY="server-only-service-role-key" # Required for production persistence
 GITLEAKS_BIN="gitleaks"          # Optional path to Gitleaks CLI binary
 SEMGREP_BIN="semgrep"            # Optional path to Semgrep CLI binary
 ```
@@ -51,7 +52,7 @@ npm install
 npm run dev
 ```
 
-The server listens on `http://localhost:3000`, serving both `/api/*` endpoints and the Vite React client.
+The server listens on `http://localhost:3000`, serving both `/api/*` endpoints and the Vite React client. Configure `SENTIMENT_AI_ACCESS_TOKEN` before opening the workspace. Generate a strong value with `openssl rand -hex 32`; never expose it through a `VITE_*` variable or commit it.
 
 ---
 
@@ -73,15 +74,15 @@ Sentiment AI reads repositories exclusively via GitHub's REST API (`GET /repos/:
 
 ## Supabase Free-Tier Setup
 
-1. Create a free project at [supabase.com](https://supabase.com).
-2. Open the **SQL Editor** and execute `supabase/schema.sql`.
-3. Add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to your server environment variables.
-4. When absent, Sentiment AI automatically persists inspection history locally in `.sentiment-data/inspections.json`.
+1. Create a project at [supabase.com](https://supabase.com).
+2. Open the **SQL Editor** and execute the latest `supabase/schema.sql` (including the `app_settings` table).
+3. Add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to your server environment variables. Use the service-role key only on the server; never expose it to the browser.
+4. Production and Vercel environments fail closed when Supabase persistence is not configured. Local JSON persistence is development-only. Supabase errors are surfaced instead of silently falling back to ephemeral storage.
 
 ---
 
 ## Deploying to Vercel
 
 1. Push the repository to GitHub and import it into Vercel.
-2. Add `GEMINI_API_KEY` (and optional `GITHUB_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) in **Project Settings > Environment Variables**.
-3. Deploy using the included `vercel.json` configuration (`npm run build`, `/api/*` routed to `api/index.ts`). Note: Vercel serverless functions have read-only filesystems and do not bundle `gitleaks`/`semgrep` binaries; connect Supabase for persistent history across invocations.
+2. Before any deployment, add `SENTIMENT_AI_ACCESS_TOKEN`, `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` in **Project Settings > Environment Variables**. Add `GITHUB_TOKEN` only if private repository access is required.
+3. Run the CI workflow and complete manual visual QA before enabling production traffic. Do not deploy until the production build, tests, Supabase schema migration, auth gate, and serverless execution limits have been verified. Vercel serverless functions have ephemeral local storage and do not automatically include Gitleaks/Semgrep binaries; scanner fallback status must remain explicit.
