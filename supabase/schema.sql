@@ -40,3 +40,12 @@ create index if not exists idx_findings_inspection_severity
 -- Lock down direct public access; access exclusively via server-side SUPABASE_SERVICE_ROLE_KEY
 alter table public.inspections enable row level security;
 alter table public.inspection_findings enable row level security;
+
+
+-- Server-only application settings. Access is restricted to the service-role key.
+create table if not exists public.app_settings (
+  id text primary key check (id = 'global'),
+  payload jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.app_settings enable row level security;
