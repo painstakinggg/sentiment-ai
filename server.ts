@@ -36,6 +36,44 @@ export function createApp() {
     res.json({ ok: true, service: 'sentiment-ai' });
   });
 
+  app.post('/api/auth/verify', (req: Request, res: Response) => {
+    const configured = process.env.SENTIMENT_AI_ACCESS_TOKEN?.trim();
+    if (!configured) {
+      res.status(503).json({ error: 'SENTIMENT_AI_ACCESS_TOKEN is not configured on the server.' });
+      return;
+    }
+    const supplied = typeof req.body?.token === 'string' ? req.body.token : '';
+    const expectedBuffer = Buffer.from(configured);
+    const suppliedBuffer = Buffer.from(supplied);
+    const valid = suppliedBuffer.length === expectedBuffer.length &&
+      crypto.timingSafeEqual(suppliedBuffer, expectedBuffer);
+    if (!valid) {
+      res.status(401).json({ error: 'Invalid access token.' });
+      return;
+    }
+    res.json({ authenticated: true });
+  });
+
+  app.use('/api', (req: Request, res: Response, next) => {
+    if (req.path === '/health' || req.path === '/auth/verify') return next();
+    const configured = process.env.SENTIMENT_AI_ACCESS_TOKEN?.trim();
+    if (!configured) {
+      res.status(503).json({ error: 'API access is locked until SENTIMENT_AI_ACCESS_TOKEN is configured.' });
+      return;
+    }
+    const authorization = req.header('authorization') || '';
+    const supplied = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+    const expectedBuffer = Buffer.from(configured);
+    const suppliedBuffer = Buffer.from(supplied);
+    const valid = suppliedBuffer.length === expectedBuffer.length &&
+      crypto.timingSafeEqual(suppliedBuffer, expectedBuffer);
+    if (!valid) {
+      res.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+    next();
+  });
+
   app.get('/api/integrations/status', async (_req: Request, res: Response) => {
     const [gitleaksCliAvailable, semgrepCliAvailable, settings] = await Promise.all([
       isGitleaksAvailable(),
