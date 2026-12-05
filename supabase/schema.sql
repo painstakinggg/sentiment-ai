@@ -3,6 +3,7 @@
 
 create table if not exists public.inspections (
   id text primary key,
+  owner_id text not null,
   origin text not null check (origin in ('live_github', 'demo_dataset')),
   repo_full_name text not null,
   branch text not null,
@@ -13,6 +14,8 @@ create table if not exists public.inspections (
   completed_at timestamptz,
   payload jsonb not null
 );
+
+create index if not exists idx_inspections_owner_created on public.inspections (owner_id, created_at desc);
 
 create index if not exists idx_inspections_repo_created
   on public.inspections (repo_full_name, created_at desc);
@@ -44,8 +47,22 @@ alter table public.inspection_findings enable row level security;
 
 -- Server-only application settings. Access is restricted to the service-role key.
 create table if not exists public.app_settings (
-  id text primary key check (id = 'global'),
+  owner_id text primary key,
   payload jsonb not null,
   updated_at timestamptz not null default now()
 );
 alter table public.app_settings enable row level security;
+
+
+-- Upgrade existing installations before deploying the owner-scoped application.
+alter table public.inspections add column if not exists owner_id text;
+update public.inspections set owner_id = 'owner' where owner_id is null;
+alter table public.inspections alter column owner_id set not null;
+create index if not exists idx_inspections_owner_created on public.inspections (owner_id, created_at desc);
+
+-- Replace the former single global settings row with per-principal settings.
+alter table public.app_settings add column if not exists owner_id text;
+update public.app_settings set owner_id = 'owner' where owner_id is null;
+alter table public.app_settings alter column owner_id set not null;
+alter table public.app_settings drop constraint if exists app_settings_pkey;
+alter table public.app_settings add primary key (owner_id);
