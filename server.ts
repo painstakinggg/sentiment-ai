@@ -32,6 +32,12 @@ import {
 
 function principalId(req: Request): string { return (req as Request & { principalId?: string }).principalId || 'invalid'; }
 
+function asyncRoute(handler: (req: Request, res: Response) => Promise<unknown>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    void Promise.resolve(handler(req, res)).catch(next);
+  };
+}
+
 export function createApp() {
   const app = express();
   app.set('trust proxy', process.env.VERCEL ? 1 : false);
@@ -96,7 +102,7 @@ export function createApp() {
     next();
   });
 
-  app.get('/api/integrations/status', async (_req: Request, res: Response) => {
+  app.get('/api/integrations/status', asyncRoute(async (_req: Request, res: Response) => {
     const [gitleaksCliAvailable, semgrepCliAvailable, settings] = await Promise.all([
       isGitleaksAvailable(),
       isSemgrepAvailable(),
@@ -134,14 +140,14 @@ export function createApp() {
     };
 
     res.json(status);
-  });
+  }));
 
-  app.get('/api/settings', async (_req: Request, res: Response) => {
+  app.get('/api/settings', asyncRoute(async (_req: Request, res: Response) => {
     const settings = await getSettings(principalId(_req));
     res.json(settings);
-  });
+  }));
 
-  app.put('/api/settings', async (req: Request, res: Response) => {
+  app.put('/api/settings', asyncRoute(async (req: Request, res: Response) => {
     const settingsInput = validateSettingsInput(req.body);
     if (!settingsInput) {
       res.status(400).json({ error: 'Invalid settings payload.' });
@@ -149,14 +155,14 @@ export function createApp() {
     }
     const updated = await updateSettings(settingsInput as Partial<InspectionSettings>, principalId(req));
     res.json(updated);
-  });
+  }));
 
-  app.get('/api/inspections', async (_req: Request, res: Response) => {
+  app.get('/api/inspections', asyncRoute(async (_req: Request, res: Response) => {
     const records = await listInspections(principalId(_req));
     res.json({ inspections: records });
-  });
+  }));
 
-  app.get('/api/inspections/:id', async (req: Request, res: Response) => {
+  app.get('/api/inspections/:id', asyncRoute(async (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     const record = await getInspectionById(id, principalId(req));
     if (!record) {
@@ -164,9 +170,9 @@ export function createApp() {
       return;
     }
     res.json({ inspection: record });
-  });
+  }));
 
-  app.delete('/api/inspections/:id', async (req: Request, res: Response) => {
+  app.delete('/api/inspections/:id', asyncRoute(async (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     const deleted = await deleteInspection(id, principalId(req));
     if (!deleted) {
@@ -174,9 +180,9 @@ export function createApp() {
       return;
     }
     res.json({ deleted: true });
-  });
+  }));
 
-  app.get('/api/inspections/:id/export', async (req: Request, res: Response) => {
+  app.get('/api/inspections/:id/export', asyncRoute(async (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     const format = String(req.query.format || 'markdown');
     const record = await getInspectionById(id, principalId(req));
@@ -224,7 +230,7 @@ export function createApp() {
     res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="sentiment-ai-${record.repository.name}.md"`);
     res.send(lines.join('\n'));
-  });
+  }));
 
   app.post('/api/github/inspect-preview', async (req: Request, res: Response) => {
     try {
