@@ -55,11 +55,24 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 }
 
 export function validateInspectionInput(body: unknown): { repo: string; branch: string; selectedPaths: string[] } | null {
-  if (!isPlainObject(body)) return null;
+  if (!isPlainObject(body) || Object.keys(body).some((key) => !['repo', 'branch', 'selectedPaths'].includes(key))) return null;
   if (typeof body.repo !== 'string' || body.repo.trim().length < 3 || body.repo.length > 255) return null;
   const branch = body.branch === undefined ? '' : body.branch;
   if (typeof branch !== 'string' || branch.length > 255 || /[\\x00-\\x1f\\x7f]/.test(branch)) return null;
   const selected = body.selectedPaths === undefined ? [] : body.selectedPaths;
   if (!Array.isArray(selected) || selected.length > 100 || selected.some((p) => typeof p !== 'string' || p.length > 500)) return null;
   return { repo: body.repo.trim(), branch: branch.trim(), selectedPaths: selected as string[] };
+}
+
+export function validateSettingsInput(body: unknown): Record<string, unknown> | null {
+  if (!isPlainObject(body)) return null;
+  const allowed = new Set(['model', 'thinkingLevel', 'maxFilesToInspect', 'enableGitleaksAdapter', 'enableSemgrepAdapter', 'enableTestingInspector']);
+  if (Object.keys(body).some((key) => !allowed.has(key))) return null;
+  if (body.model !== undefined && body.model !== 'gemini-4-hydrogen' && body.model !== 'gemini-3.1-flash-lite') return null;
+  if (body.thinkingLevel !== undefined && !['LOW', 'MEDIUM', 'HIGH'].includes(String(body.thinkingLevel))) return null;
+  if (body.maxFilesToInspect !== undefined && (typeof body.maxFilesToInspect !== 'number' || !Number.isFinite(body.maxFilesToInspect))) return null;
+  for (const key of ['enableGitleaksAdapter', 'enableSemgrepAdapter', 'enableTestingInspector']) {
+    if (body[key] !== undefined && typeof body[key] !== 'boolean') return null;
+  }
+  return body;
 }
