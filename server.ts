@@ -392,7 +392,7 @@ export function createApp() {
       inspectionRecord.meta.semgrepMode = result.semgrepMode;
       record = inspectionRecord;
 
-      await saveInspection(inspectionRecord);
+      await saveInspection(inspectionRecord, principalId(req));
       emit('complete', { inspection: inspectionRecord });
       res.end();
     } catch (err: unknown) {
