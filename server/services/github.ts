@@ -186,6 +186,7 @@ export async function fetchRepositoryTree(
 
   const data = (await res.json()) as {
     tree?: Array<{ path?: string; type?: string; size?: number; sha?: string }>;
+    truncated?: boolean;
   };
   const rawTree = Array.isArray(data.tree) ? data.tree : [];
 
