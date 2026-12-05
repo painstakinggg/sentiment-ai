@@ -14,6 +14,7 @@ test('parseRepoInput rejects non-GitHub URLs and malformed identifiers', () => {
   assert.throws(() => parseRepoInput('https://example.com/octocat/repo'));
   assert.throws(() => parseRepoInput('octocat'));
   assert.throws(() => parseRepoInput('octocat/repo/extra'));
+  assert.throws(() => parseRepoInput('https://github.com/octocat/repo/tree/main'));
 });
 
 test('isInspectablePath allows source and configuration files', () => {
