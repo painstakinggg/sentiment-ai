@@ -20,13 +20,13 @@ test('separate access tokens resolve to separate principals', () => {
 
 test('rate limiter rejects requests after the configured burst threshold', async () => {
   const check = createRateLimit(60_000, 3);
-  assert.equal((await check('client-a', 1_000)).allowed, true);
-  assert.equal((await check('client-a', 1_001)).allowed, true);
-  assert.equal((await check('client-a', 1_002)).allowed, true);
-  const blocked = await check('client-a', 1_003);
+  assert.equal((await check('client-a')).allowed, true);
+  assert.equal((await check('client-a')).allowed, true);
+  assert.equal((await check('client-a')).allowed, true);
+  const blocked = await check('client-a');
   assert.equal(blocked.allowed, false);
   assert.ok(blocked.retryAfterSeconds > 0);
-  assert.equal((await check('client-b', 1_003)).allowed, true);
+  assert.equal((await check('client-b')).allowed, true);
 });
 
 test('inspection payload validation rejects malformed and oversized input', () => {
