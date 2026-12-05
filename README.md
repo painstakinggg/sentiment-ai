@@ -35,7 +35,8 @@ Copy `.env.example` to `.env` (all secrets remain strictly server-side; never ex
 
 ```bash
 GEMINI_API_KEY="your-gemini-api-key"
-SENTIMENT_AI_ACCESS_TOKEN="generate-a-long-random-secret" # Required; protects all workspace APIs
+SENTIMENT_AI_ACCESS_TOKEN="generate-a-long-random-secret" # Single-owner mode; server-side only
+# Or configure SENTIMENT_AI_ACCESS_TOKENS as JSON mapping principal IDs to distinct random tokens
 GITHUB_TOKEN=""                  # Optional read-only PAT for higher rate limits / private repos
 SUPABASE_URL="your-supabase-project-url" # Required for production persistence
 SUPABASE_SERVICE_ROLE_KEY="server-only-service-role-key" # Required for production persistence
@@ -52,7 +53,7 @@ npm install
 npm run dev
 ```
 
-The server listens on `http://localhost:3000`, serving both `/api/*` endpoints and the Vite React client. Configure `SENTIMENT_AI_ACCESS_TOKEN` before opening the workspace. Generate a strong value with `openssl rand -hex 32`; never expose it through a `VITE_*` variable or commit it.
+The server listens on `http://localhost:3000`, serving both `/api/*` endpoints and the Vite React client. Configure a strong `SENTIMENT_AI_ACCESS_TOKEN` for a single owner, or `SENTIMENT_AI_ACCESS_TOKENS` for separate principals. Multi-user example: `{"reviewer_a":"<64-hex-token>","reviewer_b":"<64-hex-token>"}`. Generate each token with `openssl rand -hex 32`. Distinct principal tokens receive separate inspection histories and settings. Never expose tokens through `VITE_*` variables or commit them. The API applies per-IP burst throttling and validates inspection request shapes and size limits.
 
 ---
 
@@ -76,12 +77,12 @@ Sentiment AI reads repositories exclusively via GitHub's REST API (`GET /repos/:
 
 1. Create a project at [supabase.com](https://supabase.com).
 2. Open the **SQL Editor** and execute the latest `supabase/schema.sql` (including the `app_settings` table).
-3. Add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to your server environment variables. Use the service-role key only on the server; never expose it to the browser.
+3. Add `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to your server environment variables. Use the service-role key only on the server; never expose it to the browser. The current schema scopes inspection rows and settings by `owner_id`; run the complete migration before enabling multi-principal access. Existing legacy rows are assigned to the `owner` principal.
 4. Production and Vercel environments fail closed when Supabase persistence is not configured. Local JSON persistence is development-only. Supabase errors are surfaced instead of silently falling back to ephemeral storage.
 
 ---
 
-## Deploying to Vercel
+## Security and CI verification\n\nGitHub Actions runs TypeScript checks, automated tests, a production build, and a Gitleaks full-history secret scan on pushes and pull requests to `main`. The API rate limiter is process-local; for horizontally scaled production deployments, put a shared rate-limit store or edge/WAF limit in front of the service. Multi-principal isolation depends on assigning a unique random token to each principal and keeping the JSON token map server-side.\n\n## Deploying to Vercel
 
 1. Push the repository to GitHub and import it into Vercel.
 2. Before any deployment, add `SENTIMENT_AI_ACCESS_TOKEN`, `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` in **Project Settings > Environment Variables**. Add `GITHUB_TOKEN` only if private repository access is required.
