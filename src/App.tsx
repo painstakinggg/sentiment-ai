@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   LayoutDashboard,
   FolderGit2,
@@ -240,7 +240,7 @@ export default function App() {
     }
   }
 
-  async function handleAccessSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleAccessSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setAuthChecking(true);
     setAuthError('');
