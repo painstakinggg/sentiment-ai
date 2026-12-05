@@ -56,7 +56,10 @@ export function RepositoriesView({
     try {
       const res = await fetch('/api/github/inspect-preview', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + (sessionStorage.getItem('sentiment-ai-access-token') || ''),
+        },
         body: JSON.stringify({
           repo: queryRepo,
           branch: targetRepo ? '' : branchInput.trim(),
