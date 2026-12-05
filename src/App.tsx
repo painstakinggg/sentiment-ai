@@ -45,7 +45,27 @@ const DEFAULT_SETTINGS: InspectionSettings = {
   enableTestingInspector: true,
 };
 
+async function verifyAccessToken(token: string): Promise<boolean> {
+  const response = await fetch('/api/auth/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  });
+  return response.ok;
+}
+
+function apiFetch(input: RequestInfo | URL, init: RequestInit = {}) {
+  const token = sessionStorage.getItem('sentiment-ai-access-token') || '';
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', 'Bearer ' + token);
+  return fetch(input, { ...init, headers });
+}
+
 export default function App() {
+  const [authenticated, setAuthenticated] = useState(false);
+  const [authInput, setAuthInput] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authChecking, setAuthChecking] = useState(true);
   const [surface, setSurface] = useState<'landing' | 'workspace'>('landing');
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -61,12 +81,28 @@ export default function App() {
   const [integrations, setIntegrations] = useState<IntegrationStatus | null>(null);
 
   useEffect(() => {
+    let active = true;
+    async function checkAccess() {
+      const token = sessionStorage.getItem('sentiment-ai-access-token') || '';
+      if (token && await verifyAccessToken(token)) {
+        if (active) setAuthenticated(true);
+      } else if (token) {
+        sessionStorage.removeItem('sentiment-ai-access-token');
+      }
+      if (active) setAuthChecking(false);
+    }
+    checkAccess();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
     async function bootstrap() {
       try {
         const [inspRes, setRes, intRes] = await Promise.all([
-          fetch('/api/inspections'),
-          fetch('/api/settings'),
-          fetch('/api/integrations/status'),
+          apiFetch('/api/inspections'),
+          apiFetch('/api/settings'),
+          apiFetch('/api/integrations/status'),
         ]);
         if (inspRes.ok) {
           const data = (await inspRes.json()) as { inspections: InspectionRecord[] };
@@ -86,7 +122,7 @@ export default function App() {
       }
     }
     bootstrap();
-  }, []);
+  }, [authenticated]);
 
   const activeInspection: InspectionRecord | null =
     liveInspection && liveInspection.id === activeInspectionId
@@ -94,7 +130,7 @@ export default function App() {
       : inspections.find((item) => item.id === activeInspectionId) ?? inspections[0] ?? null;
 
   async function handleDeleteInspection(id: string) {
-    const res = await fetch(`/api/inspections/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const res = await apiFetch(`/api/inspections/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (res.ok) {
       setInspections((prev) => {
         const remaining = prev.filter((item) => item.id !== id);
@@ -107,7 +143,7 @@ export default function App() {
   }
 
   async function handleSaveSettings(next: InspectionSettings) {
-    const res = await fetch('/api/settings', {
+    const res = await apiFetch('/api/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(next),
@@ -129,7 +165,7 @@ export default function App() {
     setActiveTab('inspection');
 
     try {
-      const response = await fetch('/api/inspections/run', {
+      const response = await apiFetch('/api/inspections/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
@@ -202,6 +238,49 @@ export default function App() {
     } finally {
       setIsRunning(false);
     }
+  }
+
+  async function handleAccessSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAuthChecking(true);
+    setAuthError('');
+    try {
+      if (await verifyAccessToken(authInput)) {
+        sessionStorage.setItem('sentiment-ai-access-token', authInput);
+        setAuthenticated(true);
+      } else {
+        setAuthError('Access token was rejected. Check the server secret and try again.');
+      }
+    } catch {
+      setAuthError('Unable to verify access. Check the server connection.');
+    } finally {
+      setAuthChecking(false);
+    }
+  }
+
+  if (authChecking) {
+    return <div className="min-h-screen bg-[#0A0B0D] text-[#9BA1AD] grid place-items-center text-sm font-mono">Verifying secure workspace…</div>;
+  }
+
+  if (!authenticated) {
+    return (
+      <div className="min-h-screen bg-[#0A0B0D] text-[#F1F3F5] grid place-items-center px-5">
+        <form onSubmit={handleAccessSubmit} className="w-full max-w-sm border border-[#232730] bg-[#111317] p-7 space-y-5">
+          <div className="space-y-2">
+            <p className="text-[11px] font-mono tracking-widest text-[#1FE074] uppercase">Protected Workspace</p>
+            <h1 className="font-display text-2xl font-semibold">Sentiment AI</h1>
+            <p className="text-sm leading-relaxed text-[#9BA1AD]">Enter the private access token configured by the workspace owner.</p>
+          </div>
+          <label className="block space-y-2">
+            <span className="text-xs font-mono text-[#9BA1AD]">Access token</span>
+            <input type="password" autoComplete="current-password" value={authInput} onChange={(event) => setAuthInput(event.target.value)} required className="w-full h-11 px-3 bg-[#0A0B0D] border border-[#363C4A] text-sm outline-none focus:border-[#1FE074]" />
+          </label>
+          {authError && <p role="alert" className="text-xs text-rose-400">{authError}</p>}
+          <button type="submit" disabled={authChecking} className="w-full h-11 bg-[#1FE074] text-[#07120B] text-sm font-semibold disabled:opacity-60">Unlock workspace</button>
+          <p className="text-[11px] text-[#666D7A]">Your token is kept only in this browser session.</p>
+        </form>
+      </div>
+    );
   }
 
   if (surface === 'landing') {
