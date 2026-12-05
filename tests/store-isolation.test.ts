@@ -6,8 +6,8 @@ import type { InspectionRecord } from '../src/types/inspection.ts';
 
 test('inspection reads and deletes are scoped to the authenticated owner', { skip: isSupabaseConfigured() }, async () => {
   const ownerA = 'isolation-test-a-' + randomUUID();
-  const ownerB = 'isolation-test-b-' + crypto.randomUUID();
-  const id = 'isolation-' + crypto.randomUUID();
+  const ownerB = 'isolation-test-b-' + randomUUID();
+  const id = 'isolation-' + randomUUID();
   const record = { id, createdAt: new Date().toISOString() } as InspectionRecord;
 
   await saveInspection(record, ownerA);
