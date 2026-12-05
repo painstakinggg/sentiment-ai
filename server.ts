@@ -301,7 +301,7 @@ export function createApp() {
         },
       };
 
-      record = {
+      const inspectionRecord: InspectionRecord = {
         id: inspectionId,
         origin: 'live_github',
         repository: info,
@@ -324,8 +324,9 @@ export function createApp() {
         },
       };
 
-      await saveInspection(record);
-      emit('init', { inspection: record });
+      record = inspectionRecord;
+      await saveInspection(inspectionRecord);
+      emit('init', { inspection: inspectionRecord });
 
       const result = await executeLangGraphInspection({
         repoInfo: info,
@@ -335,8 +336,8 @@ export function createApp() {
         settings,
         onProgress: (ev) => {
           if (ev.type === 'agent_update' && ev.agent && ev.state) {
-            record.agents[ev.agent] = { ...record.agents[ev.agent], ...ev.state };
-            emit('agent_update', { agent: ev.agent, state: record.agents[ev.agent] });
+            inspectionRecord.agents[ev.agent] = { ...inspectionRecord.agents[ev.agent], ...ev.state };
+            emit('agent_update', { agent: ev.agent, state: inspectionRecord.agents[ev.agent] });
           }
           if (ev.message) {
             emit('log', { message: ev.message });
@@ -344,16 +345,17 @@ export function createApp() {
         },
       });
 
-      record.status = 'completed';
-      record.completedAt = new Date().toISOString();
-      record.durationMs = Date.now() - startedAtMs;
-      record.findings = result.findings;
-      record.report = result.report;
-      record.meta.gitleaksMode = result.gitleaksMode;
-      record.meta.semgrepMode = result.semgrepMode;
+      inspectionRecord.status = 'completed';
+      inspectionRecord.completedAt = new Date().toISOString();
+      inspectionRecord.durationMs = Date.now() - startedAtMs;
+      inspectionRecord.findings = result.findings;
+      inspectionRecord.report = result.report;
+      inspectionRecord.meta.gitleaksMode = result.gitleaksMode;
+      inspectionRecord.meta.semgrepMode = result.semgrepMode;
+      record = inspectionRecord;
 
-      await saveInspection(record);
-      emit('complete', { inspection: record });
+      await saveInspection(inspectionRecord);
+      emit('complete', { inspection: inspectionRecord });
       res.end();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Inspection pipeline failed.';
