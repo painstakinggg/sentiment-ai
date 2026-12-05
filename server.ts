@@ -88,7 +88,7 @@ export function createApp() {
       supabaseConfigured,
       gitleaksCliAvailable,
       semgrepCliAvailable,
-      vercelCompatible: true,
+      vercelCompatible: Boolean(supabaseConfigured && process.env.SENTIMENT_AI_ACCESS_TOKEN?.trim()),
       persistenceMode: supabaseConfigured ? 'supabase' : 'local_file_store',
       defaultModel: resolveFreeTierModel(settings.model),
       availableModels: [
@@ -254,10 +254,18 @@ export function createApp() {
       emit('log', { message: `Indexing repository tree at branch "${branch}"...` });
       const tree = await fetchRepositoryTree(owner, repo, branch);
 
-      const pathsToFetch =
-        selectedPaths.length > 0
-          ? selectedPaths.slice(0, settings.maxFilesToInspect)
-          : tree.files.slice(0, settings.maxFilesToInspect).map((f) => f.path);
+      const treeByPath = new Map(tree.files.map((file) => [file.path, file]));
+      const requestedNodes = selectedPaths.length > 0
+        ? selectedPaths.map((filePath) => treeByPath.get(filePath)).filter((file): file is NonNullable<typeof file> => Boolean(file))
+        : tree.files;
+      const pathsToFetch: string[] = [];
+      let plannedBytes = 0;
+      for (const file of requestedNodes) {
+        if (pathsToFetch.length >= settings.maxFilesToInspect) break;
+        if (file.size > 250_000 || plannedBytes + file.size > 1_500_000) continue;
+        pathsToFetch.push(file.path);
+        plannedBytes += file.size;
+      }
 
       if (pathsToFetch.length === 0) {
         throw new Error('No inspectable source or configuration files were found in this repository.');
