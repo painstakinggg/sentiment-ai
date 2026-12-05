@@ -33,6 +33,7 @@ function principalId(req: Request): string { return (req as Request & { principa
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb', strict: true }));
   const apiRateLimit = createRateLimit(60_000, 20);
   const authRateLimit = createRateLimit(5 * 60_000, 10);
@@ -134,7 +135,7 @@ export function createApp() {
   });
 
   app.get('/api/settings', async (_req: Request, res: Response) => {
-    const settings = await getSettings();
+    const settings = await getSettings(principalId(_req));
     res.json(settings);
   });
 
@@ -171,7 +172,7 @@ export function createApp() {
   app.get('/api/inspections/:id/export', async (req: Request, res: Response) => {
     const id = String(req.params.id || '');
     const format = String(req.query.format || 'markdown');
-    const record = await getInspectionById(id);
+    const record = await getInspectionById(id, principalId(req));
     if (!record) {
       res.status(404).json({ error: 'Inspection record not found.' });
       return;
