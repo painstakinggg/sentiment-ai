@@ -464,6 +464,6 @@ async function startServer() {
 }
 
 // Start server when executed directly (not when imported as a Vercel serverless handler)
-if (!process.env.VERCEL) {
+if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
   startServer();
 }
