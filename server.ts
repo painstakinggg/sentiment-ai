@@ -1,0 +1,356 @@
+import 'dotenv/config';
+import express, { type Request, type Response } from 'express';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import type {
+  AgentProgressState,
+  AgentRole,
+  InspectionRecord,
+  IntegrationStatus,
+} from './src/types/inspection.ts';
+import {
+  fetchFileContents,
+  fetchRepositoryInfo,
+  fetchRepositoryTree,
+  parseRepoInput,
+} from './server/services/github.ts';
+import { isGitleaksAvailable } from './server/scanners/gitleaks.ts';
+import { isSemgrepAvailable } from './server/scanners/semgrep.ts';
+import { isGeminiConfigured, resolveFreeTierModel } from './server/llm/gemini.ts';
+import { executeLangGraphInspection } from './server/agents/graph.ts';
+import {
+  deleteInspection,
+  getInspectionById,
+  getSettings,
+  isSupabaseConfigured,
+  listInspections,
+  saveInspection,
+  updateSettings,
+} from './server/db/store.ts';
+
+export function createApp() {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true, service: 'sentiment-ai' });
+  });
+
+  app.get('/api/integrations/status', async (_req: Request, res: Response) => {
+    const [gitleaksCliAvailable, semgrepCliAvailable, settings] = await Promise.all([
+      isGitleaksAvailable(),
+      isSemgrepAvailable(),
+      getSettings(),
+    ]);
+    const supabaseConfigured = isSupabaseConfigured();
+
+    const status: IntegrationStatus = {
+      geminiConfigured: isGeminiConfigured(),
+      githubTokenConfigured: Boolean(process.env.GITHUB_TOKEN?.trim()),
+      supabaseConfigured,
+      gitleaksCliAvailable,
+      semgrepCliAvailable,
+      vercelCompatible: true,
+      persistenceMode: supabaseConfigured ? 'supabase' : 'local_file_store',
+      defaultModel: resolveFreeTierModel(settings.model),
+      availableModels: [
+        {
+          id: 'gemini-4-hydrogen',
+          label: 'Gemini 4 Hydrogen',
+          tier: 'Free Tier Compatible',
+          provider: 'Google GenAI (@google/genai)',
+          available: isGeminiConfigured(),
+          notes: 'Primary fast reasoning model for coordinated code, security, and report synthesis.',
+        },
+        {
+          id: 'gemini-3.1-flash-lite',
+          label: 'Gemini 3.1 Flash Lite',
+          tier: 'Free Tier Compatible',
+          provider: 'Google GenAI (@google/genai)',
+          available: isGeminiConfigured(),
+          notes: 'Ultra-low-latency model for rapid triage and high-throughput file inspection.',
+        },
+      ],
+    };
+
+    res.json(status);
+  });
+
+  app.get('/api/settings', async (_req: Request, res: Response) => {
+    const settings = await getSettings();
+    res.json(settings);
+  });
+
+  app.put('/api/settings', async (req: Request, res: Response) => {
+    const updated = await updateSettings(req.body || {});
+    res.json(updated);
+  });
+
+  app.get('/api/inspections', async (_req: Request, res: Response) => {
+    const records = await listInspections();
+    res.json({ inspections: records });
+  });
+
+  app.get('/api/inspections/:id', async (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    const record = await getInspectionById(id);
+    if (!record) {
+      res.status(404).json({ error: 'Inspection record not found.' });
+      return;
+    }
+    res.json({ inspection: record });
+  });
+
+  app.delete('/api/inspections/:id', async (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    const deleted = await deleteInspection(id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Inspection record not found.' });
+      return;
+    }
+    res.json({ deleted: true });
+  });
+
+  app.get('/api/inspections/:id/export', async (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    const format = String(req.query.format || 'markdown');
+    const record = await getInspectionById(id);
+    if (!record) {
+      res.status(404).json({ error: 'Inspection record not found.' });
+      return;
+    }
+
+    if (format === 'json') {
+      res.setHeader('Content-Disposition', `attachment; filename="sentiment-ai-${record.repository.name}.json"`);
+      res.json(record);
+      return;
+    }
+
+    const lines: string[] = [
+      `# Sentiment AI Inspection Report — ${record.repository.fullName}`,
+      ``,
+      `- **Origin**: ${record.origin === 'demo_dataset' ? 'Demo Reference Dataset' : 'Live GitHub Inspection'}`,
+      `- **Branch**: ${record.branch}`,
+      `- **Overall Posture**: ${record.report?.overallPosture ?? 'Pending'}`,
+      `- **Model**: ${record.meta.llmModel}`,
+      `- **Files Inspected**: ${record.meta.filesAnalyzedCount} / ${record.meta.totalTreeCount}`,
+      ``,
+      `## Executive Summary`,
+      record.report?.executiveSummary ?? 'No summary available.',
+      ``,
+      `## Findings (${record.findings.length})`,
+    ];
+
+    for (const f of record.findings) {
+      lines.push(
+        `### [${f.severity}] ${f.title}`,
+        `- **File**: \`${f.evidence.filePath}:${f.evidence.lineStart}-${f.evidence.lineEnd}\``,
+        `- **Agent / Tool**: ${f.agent} (${f.sourceTool})`,
+        `- **Description**: ${f.description}`,
+        `- **Recommendation**: ${f.recommendation}`,
+        ``,
+        '```',
+        f.evidence.snippet,
+        '```',
+        ``
+      );
+    }
+
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="sentiment-ai-${record.repository.name}.md"`);
+    res.send(lines.join('\n'));
+  });
+
+  app.post('/api/github/inspect-preview', async (req: Request, res: Response) => {
+    try {
+      const repoInput = typeof req.body?.repo === 'string' ? req.body.repo : '';
+      const requestedBranch = typeof req.body?.branch === 'string' ? req.body.branch.trim() : '';
+      const { owner, repo } = parseRepoInput(repoInput);
+
+      const { info, rateLimitRemaining } = await fetchRepositoryInfo(owner, repo);
+      const branch = requestedBranch || info.defaultBranch;
+      const tree = await fetchRepositoryTree(owner, repo, branch);
+
+      res.json({
+        repository: info,
+        branch,
+        files: tree.files.slice(0, 120),
+        totalInspectableCount: tree.files.length,
+        totalTreeCount: tree.totalTreeCount,
+        rateLimitRemaining: tree.rateLimitRemaining ?? rateLimitRemaining,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unable to connect to GitHub repository.';
+      res.status(400).json({ error: message });
+    }
+  });
+
+  app.post('/api/inspections/run', async (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const emit = (event: string, data: unknown) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    const startedAtMs = Date.now();
+    const inspectionId = `insp-${crypto.randomUUID().slice(0, 8)}`;
+
+    try {
+      const repoInput = typeof req.body?.repo === 'string' ? req.body.repo : '';
+      const requestedBranch = typeof req.body?.branch === 'string' ? req.body.branch.trim() : '';
+      const selectedPaths = Array.isArray(req.body?.selectedPaths)
+        ? (req.body.selectedPaths as unknown[]).filter((p): p is string => typeof p === 'string')
+        : [];
+
+      const { owner, repo } = parseRepoInput(repoInput);
+      const settings = await getSettings();
+
+      emit('log', { message: `Connecting read-only to GitHub repository ${owner}/${repo}...` });
+      const { info, rateLimitRemaining } = await fetchRepositoryInfo(owner, repo);
+      const branch = requestedBranch || info.defaultBranch;
+
+      emit('log', { message: `Indexing repository tree at branch "${branch}"...` });
+      const tree = await fetchRepositoryTree(owner, repo, branch);
+
+      const pathsToFetch =
+        selectedPaths.length > 0
+          ? selectedPaths.slice(0, settings.maxFilesToInspect)
+          : tree.files.slice(0, settings.maxFilesToInspect).map((f) => f.path);
+
+      if (pathsToFetch.length === 0) {
+        throw new Error('No inspectable source or configuration files were found in this repository.');
+      }
+
+      emit('log', { message: `Fetching ${pathsToFetch.length} prioritized files via read-only GitHub Contents API...` });
+      const fetched = await fetchFileContents(owner, repo, branch, pathsToFetch, settings.maxFilesToInspect);
+
+      const initialAgents: Record<AgentRole, AgentProgressState> = {
+        code_inspector: {
+          role: 'code_inspector',
+          label: 'Code Inspector',
+          focus: 'Code quality, bugs, maintainability and bad practices',
+          status: 'queued',
+          filesAnalyzed: 0,
+          findingsCount: 0,
+        },
+        security_inspector: {
+          role: 'security_inspector',
+          label: 'Security Inspector',
+          focus: 'Exposed credentials, vulnerable patterns, Gitleaks and Semgrep',
+          status: 'queued',
+          filesAnalyzed: 0,
+          findingsCount: 0,
+        },
+        testing_inspector: {
+          role: 'testing_inspector',
+          label: 'Testing Inspector',
+          focus: 'Test coverage, missing tests and potential failure points',
+          status: 'queued',
+          filesAnalyzed: 0,
+          findingsCount: 0,
+        },
+        team_leader: {
+          role: 'team_leader',
+          label: 'Team Leader',
+          focus: 'Agent coordination, deduplication and consolidated report',
+          status: 'queued',
+          filesAnalyzed: 0,
+          findingsCount: 0,
+        },
+      };
+
+      const record: InspectionRecord = {
+        id: inspectionId,
+        origin: 'live_github',
+        repository: info,
+        branch,
+        status: 'running',
+        createdAt: new Date().toISOString(),
+        agents: initialAgents,
+        findings: [],
+        inspectedFiles: fetched.files.map((f) => f.path),
+        meta: {
+          gitleaksMode: settings.enableGitleaksAdapter ? 'unavailable_fallback_prescan' : 'disabled',
+          semgrepMode: settings.enableSemgrepAdapter ? 'unavailable_fallback_prescan' : 'disabled',
+          llmModel: resolveFreeTierModel(settings.model),
+          llmProvider: 'google_gemini',
+          persistenceMode: isSupabaseConfigured() ? 'supabase' : 'local_file_store',
+          filesFetchedCount: fetched.files.length,
+          filesAnalyzedCount: fetched.files.length,
+          totalTreeCount: tree.totalTreeCount,
+          rateLimitRemaining: fetched.rateLimitRemaining ?? tree.rateLimitRemaining ?? rateLimitRemaining,
+        },
+      };
+
+      emit('init', { inspection: record });
+
+      const result = await executeLangGraphInspection({
+        repoInfo: info,
+        branch,
+        files: fetched.files,
+        allTreePaths: tree.files.map((f) => f.path),
+        settings,
+        onProgress: (ev) => {
+          if (ev.type === 'agent_update' && ev.agent && ev.state) {
+            record.agents[ev.agent] = { ...record.agents[ev.agent], ...ev.state };
+            emit('agent_update', { agent: ev.agent, state: record.agents[ev.agent] });
+          }
+          if (ev.message) {
+            emit('log', { message: ev.message });
+          }
+        },
+      });
+
+      record.status = 'completed';
+      record.completedAt = new Date().toISOString();
+      record.durationMs = Date.now() - startedAtMs;
+      record.findings = result.findings;
+      record.report = result.report;
+      record.meta.gitleaksMode = result.gitleaksMode;
+      record.meta.semgrepMode = result.semgrepMode;
+
+      await saveInspection(record);
+      emit('complete', { inspection: record });
+      res.end();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Inspection pipeline failed.';
+      emit('error_event', { error: message });
+      res.end();
+    }
+  });
+
+  return app;
+}
+
+async function startServer() {
+  const app = createApp();
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  const port = Number(process.env.PORT || 3000);
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`Sentiment AI server listening on http://0.0.0.0:${port}`);
+  });
+}
+
+// Start server when executed directly (not when imported as a Vercel serverless handler)
+if (!process.env.VERCEL) {
+  startServer();
+}

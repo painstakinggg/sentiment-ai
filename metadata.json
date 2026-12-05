@@ -1,0 +1,6 @@
+{
+  "name": "Sentiment AI",
+  "description": "Autonomous GitHub Code Review & Security Intelligence platform powered by specialized AI inspection agents and LangGraph orchestration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
