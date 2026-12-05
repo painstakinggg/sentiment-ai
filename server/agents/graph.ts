@@ -125,7 +125,7 @@ function buildFilesContext(files: FetchedRepoFile[], maxTotalChars = 48000): str
   let acc = '';
   for (const file of files) {
     const header = `\n=== FILE: ${file.path} (${file.lineCount} lines) ===\n`;
-    const safeContent = /^\\.env(?:\\.|$)/i.test(file.path)
+    const safeContent = /^\.env(?:\.|$)/i.test(file.path)
       ? '[Environment file content withheld from AI context; local scanners still inspect the original file.]'
       : redactSensitiveText(file.numberedContent);
     const block = header + safeContent + '\n';
