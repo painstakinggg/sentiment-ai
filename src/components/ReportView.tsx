@@ -10,6 +10,21 @@ interface ReportViewProps {
 const SEVERITIES: Severity[] = ['Critical', 'High', 'Medium', 'Low'];
 
 export function ReportView({ inspection, onNavigate }: ReportViewProps) {
+  async function downloadReport(format: 'markdown' | 'json', inspectionId: string, repositoryName: string) {
+    const response = await fetch('/api/inspections/' + encodeURIComponent(inspectionId) + '/export?format=' + format, {
+      headers: { Authorization: 'Bearer ' + (sessionStorage.getItem('sentiment-ai-access-token') || '') },
+    });
+    if (!response.ok) throw new Error('Unable to export this inspection report.');
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'sentiment-ai-' + repositoryName + (format === 'json' ? '.json' : '.md');
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }
   if (!inspection || !inspection.report) {
     return (
       <div className="border border-[#232730] bg-[#111317] rounded-md p-10 text-center space-y-4">
@@ -49,20 +64,22 @@ export function ReportView({ inspection, onNavigate }: ReportViewProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <a
-            href={`/api/inspections/${encodeURIComponent(inspection.id)}/export?format=markdown`}
+          <button
+            type="button"
+            onClick={() => void downloadReport('markdown', inspection.id, inspection.repository.name)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#111317] text-[#F1F3F5] border border-[#232730] rounded-md hover:border-[#363C4A] transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Export Markdown</span>
-          </a>
-          <a
-            href={`/api/inspections/${encodeURIComponent(inspection.id)}/export?format=json`}
+          </button>
+          <button
+            type="button"
+            onClick={() => void downloadReport('json', inspection.id, inspection.repository.name)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-[#111317] text-[#F1F3F5] border border-[#232730] rounded-md hover:border-[#363C4A] transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Export JSON</span>
-          </a>
+          </button>
           <button
             type="button"
             onClick={() => onNavigate('findings')}
