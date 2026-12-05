@@ -438,6 +438,23 @@ export function createApp() {
     }
   });
 
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
+    const rawStatus = typeof err === 'object' && err !== null && 'status' in err
+      ? Number((err as { status?: unknown }).status)
+      : 500;
+    const status = rawStatus === 413 ? 413 : rawStatus === 400 ? 400 : 500;
+    const message = status === 413
+      ? 'Request body is too large.'
+      : status === 400
+        ? 'Malformed request payload.'
+        : 'An internal server error occurred.';
+    res.status(status).json({ error: message });
+  });
+
   return app;
 }
 
