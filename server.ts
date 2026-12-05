@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { createRateLimit, isPlainObject, resolveAccessPrincipal, validateInspectionInput } from './server/security.ts';
 import type {
   AgentProgressState,
   AgentRole,
@@ -28,49 +29,67 @@ import {
   updateSettings,
 } from './server/db/store.ts';
 
+function principalId(req: Request): string { return (req as Request & { principalId?: string }).principalId || 'invalid'; }
+
 export function createApp() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '1mb', strict: true }));
+  const apiRateLimit = createRateLimit(60_000, 20);
+  const authRateLimit = createRateLimit(5 * 60_000, 10);
+
+  app.use('/api', (req: Request, res: Response, next) => {
+    if (req.path === '/health') return next();
+    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    const result = req.path === '/auth/verify'
+      ? authRateLimit(key)
+      : apiRateLimit(key);
+    if (!result.allowed) {
+      res.setHeader('Retry-After', String(result.retryAfterSeconds));
+      res.status(429).json({ error: 'Too many requests. Please retry after the indicated delay.' });
+      return;
+    }
+    next();
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, service: 'sentiment-ai' });
   });
 
   app.post('/api/auth/verify', (req: Request, res: Response) => {
-    const configured = process.env.SENTIMENT_AI_ACCESS_TOKEN?.trim();
-    if (!configured) {
-      res.status(503).json({ error: 'SENTIMENT_AI_ACCESS_TOKEN is not configured on the server.' });
+    if (!isPlainObject(req.body) || typeof req.body.token !== 'string' || req.body.token.length > 512) {
+      res.status(400).json({ error: 'A valid access token is required.' });
       return;
     }
-    const supplied = typeof req.body?.token === 'string' ? req.body.token : '';
-    const expectedBuffer = Buffer.from(configured);
-    const suppliedBuffer = Buffer.from(supplied);
-    const valid = suppliedBuffer.length === expectedBuffer.length &&
-      crypto.timingSafeEqual(suppliedBuffer, expectedBuffer);
-    if (!valid) {
+    let principal;
+    try {
+      principal = resolveAccessPrincipal(req.body.token);
+    } catch {
+      res.status(503).json({ error: 'Authentication is not configured correctly on the server.' });
+      return;
+    }
+    if (!principal) {
       res.status(401).json({ error: 'Invalid access token.' });
       return;
     }
-    res.json({ authenticated: true });
+    res.json({ authenticated: true, principalId: principal.id });
   });
 
   app.use('/api', (req: Request, res: Response, next) => {
     if (req.path === '/health' || req.path === '/auth/verify') return next();
-    const configured = process.env.SENTIMENT_AI_ACCESS_TOKEN?.trim();
-    if (!configured) {
-      res.status(503).json({ error: 'API access is locked until SENTIMENT_AI_ACCESS_TOKEN is configured.' });
-      return;
-    }
     const authorization = req.header('authorization') || '';
     const supplied = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
-    const expectedBuffer = Buffer.from(configured);
-    const suppliedBuffer = Buffer.from(supplied);
-    const valid = suppliedBuffer.length === expectedBuffer.length &&
-      crypto.timingSafeEqual(suppliedBuffer, expectedBuffer);
-    if (!valid) {
+    let principal;
+    try {
+      principal = resolveAccessPrincipal(supplied);
+    } catch {
+      res.status(503).json({ error: 'Authentication is not configured correctly on the server.' });
+      return;
+    }
+    if (!principal) {
       res.status(401).json({ error: 'Authentication required.' });
       return;
     }
+    (req as Request & { principalId?: string }).principalId = principal.id;
     next();
   });
 
@@ -78,7 +97,7 @@ export function createApp() {
     const [gitleaksCliAvailable, semgrepCliAvailable, settings] = await Promise.all([
       isGitleaksAvailable(),
       isSemgrepAvailable(),
-      getSettings(),
+      getSettings(principalId(_req)),
     ]);
     const supabaseConfigured = isSupabaseConfigured();
 
@@ -120,18 +139,18 @@ export function createApp() {
   });
 
   app.put('/api/settings', async (req: Request, res: Response) => {
-    const updated = await updateSettings(req.body || {});
+    const updated = await updateSettings(isPlainObject(req.body) ? req.body : {}, principalId(req));
     res.json(updated);
   });
 
   app.get('/api/inspections', async (_req: Request, res: Response) => {
-    const records = await listInspections();
+    const records = await listInspections(principalId(_req));
     res.json({ inspections: records });
   });
 
   app.get('/api/inspections/:id', async (req: Request, res: Response) => {
     const id = String(req.params.id || '');
-    const record = await getInspectionById(id);
+    const record = await getInspectionById(id, principalId(req));
     if (!record) {
       res.status(404).json({ error: 'Inspection record not found.' });
       return;
@@ -141,7 +160,7 @@ export function createApp() {
 
   app.delete('/api/inspections/:id', async (req: Request, res: Response) => {
     const id = String(req.params.id || '');
-    const deleted = await deleteInspection(id);
+    const deleted = await deleteInspection(id, principalId(req));
     if (!deleted) {
       res.status(404).json({ error: 'Inspection record not found.' });
       return;
@@ -201,8 +220,13 @@ export function createApp() {
 
   app.post('/api/github/inspect-preview', async (req: Request, res: Response) => {
     try {
-      const repoInput = typeof req.body?.repo === 'string' ? req.body.repo : '';
-      const requestedBranch = typeof req.body?.branch === 'string' ? req.body.branch.trim() : '';
+      if (!isPlainObject(req.body) || typeof req.body.repo !== 'string' || req.body.repo.length > 255 ||
+          (req.body.branch !== undefined && (typeof req.body.branch !== 'string' || req.body.branch.length > 255))) {
+        res.status(400).json({ error: 'Invalid repository preview request.' });
+        return;
+      }
+      const repoInput = req.body.repo;
+      const requestedBranch = typeof req.body.branch === 'string' ? req.body.branch.trim() : '';
       const { owner, repo } = parseRepoInput(repoInput);
 
       const { info, rateLimitRemaining } = await fetchRepositoryInfo(owner, repo);
@@ -225,6 +249,11 @@ export function createApp() {
   });
 
   app.post('/api/inspections/run', async (req: Request, res: Response) => {
+    const input = validateInspectionInput(req.body);
+    if (!input) {
+      res.status(400).json({ error: 'Invalid inspection request. Provide a repository, optional branch, and up to 100 selected file paths.' });
+      return;
+    }
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
@@ -239,14 +268,12 @@ export function createApp() {
     let record: InspectionRecord | null = null;
 
     try {
-      const repoInput = typeof req.body?.repo === 'string' ? req.body.repo : '';
-      const requestedBranch = typeof req.body?.branch === 'string' ? req.body.branch.trim() : '';
-      const selectedPaths = Array.isArray(req.body?.selectedPaths)
-        ? (req.body.selectedPaths as unknown[]).filter((p): p is string => typeof p === 'string')
-        : [];
+      const repoInput = input.repo;
+      const requestedBranch = input.branch;
+      const selectedPaths = input.selectedPaths;
 
       const { owner, repo } = parseRepoInput(repoInput);
-      const settings = await getSettings();
+      const settings = await getSettings(principalId(req));
 
       emit('log', { message: `Connecting read-only to GitHub repository ${owner}/${repo}...` });
       const { info, rateLimitRemaining } = await fetchRepositoryInfo(owner, repo);
@@ -335,7 +362,7 @@ export function createApp() {
       };
 
       record = inspectionRecord;
-      await saveInspection(inspectionRecord);
+      await saveInspection(inspectionRecord, principalId(req));
       emit('init', { inspection: inspectionRecord });
 
       const result = await executeLangGraphInspection({
@@ -382,7 +409,7 @@ export function createApp() {
           }
         }
         try {
-          await saveInspection(record);
+          await saveInspection(record, principalId(req));
         } catch (persistError) {
           console.error('Failed to persist failed inspection:', persistError);
         }
