@@ -105,7 +105,7 @@ function runLocalSecretPrescan(files: FetchedRepoFile[], branch: string): Inspec
         if (rule.regex.test(line)) {
           // Redact matched secret value in snippet so UI never leaks full raw tokens
           const rawLines = [...lines];
-          rawLines[i] = line.replace(rule.regex, (m) => `${m.slice(0, 6)}***REDACTED***`);
+          rawLines[i] = line.replace(new RegExp(rule.regex.source, rule.regex.flags.includes('g') ? rule.regex.flags : rule.regex.flags + 'g'), '[REDACTED]');
           findings.push({
             id: `gitleaks-prescan-${file.path}-${i + 1}-${rule.id}`,
             title: rule.title,
@@ -200,7 +200,7 @@ export async function runGitleaksScan(
           filePath: relPath,
           lineStart,
           lineEnd: Number(item.EndLine ?? lineStart),
-          snippet: item.Match ? `${lineStart}: ${item.Match.slice(0, 12)}***REDACTED***` : `Line ${lineStart}`,
+          snippet: item.Match ? `${lineStart}: [REDACTED]` : `Line ${lineStart}`,
           commitOrBranch: branch,
         },
       };
