@@ -266,7 +266,7 @@ export function createApp() {
     };
 
     const startedAtMs = Date.now();
-    const inspectionId = `insp-${crypto.randomUUID().slice(0, 8)}`;
+    const inspectionId = `insp-${crypto.randomUUID()}`;
     let record: InspectionRecord | null = null;
 
     try {
@@ -397,7 +397,9 @@ export function createApp() {
       emit('complete', { inspection: inspectionRecord });
       res.end();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Inspection pipeline failed.';
+      const internalMessage = err instanceof Error ? err.message : 'Unknown inspection pipeline failure.';
+      console.error('Inspection pipeline failed:', internalMessage);
+      const message = 'Inspection could not be completed. Check server logs for the internal error.';
       if (record) {
         record.status = 'failed';
         record.errorMessage = message;
