@@ -44,6 +44,11 @@ test('HTTP auth, cross-principal IDOR isolation, and burst throttling', { skip: 
     });
     assert.equal(otherUserRead.status, 404);
 
+    const otherUserExport = await fetch(base + '/api/inspections/' + inspectionId + '/export', {
+      headers: { Authorization: 'Bearer ' + tokenB },
+    });
+    assert.equal(otherUserExport.status, 404);
+
     const otherUserDelete = await fetch(base + '/api/inspections/' + inspectionId, {
       method: 'DELETE',
       headers: { Authorization: 'Bearer ' + tokenB },
@@ -54,6 +59,26 @@ test('HTTP auth, cross-principal IDOR isolation, and burst throttling', { skip: 
       headers: { Authorization: 'Bearer ' + tokenA },
     });
     assert.equal(ownerReadAfterAttempt.status, 200);
+
+    const ownerSettings = await fetch(base + '/api/settings', {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer ' + tokenA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ maxFilesToInspect: 9 }),
+    });
+    assert.equal(ownerSettings.status, 200);
+
+    const otherUserSettings = await fetch(base + '/api/settings', {
+      headers: { Authorization: 'Bearer ' + tokenB },
+    });
+    assert.equal(otherUserSettings.status, 200);
+    assert.equal(((await otherUserSettings.json()) as { maxFilesToInspect: number }).maxFilesToInspect, 12);
+
+    const malformedSettings = await fetch(base + '/api/settings', {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer ' + tokenA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isAdmin: true }),
+    });
+    assert.equal(malformedSettings.status, 400);
 
     const results: number[] = [];
     for (let i = 0; i < 20; i++) {
