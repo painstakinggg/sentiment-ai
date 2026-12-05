@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { isSupabaseConfigured, saveInspection } from '../server/db/store.ts';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import type { InspectionRecord } from '../src/types/inspection.ts';
 
-test('HTTP auth, cross-principal IDOR isolation, and burst throttling', { skip: isSupabaseConfigured() }, async () => {
+test('HTTP auth, cross-principal IDOR isolation, and burst throttling', { skip: Boolean(process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()) }, async () => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'sentiment-http-test-'));
+  process.env.SENTIMENT_AI_DATA_DIR = dataDir;
   process.env.NODE_ENV = 'test';
   delete process.env.VERCEL;
   const tokenA = 'reviewer-a-' + 'a'.repeat(40);
@@ -12,7 +16,7 @@ test('HTTP auth, cross-principal IDOR isolation, and burst throttling', { skip: 
   process.env.SENTIMENT_AI_ACCESS_TOKENS = JSON.stringify({ reviewer_a: tokenA, reviewer_b: tokenB });
   delete process.env.SENTIMENT_AI_ACCESS_TOKEN;
 
-  const { createApp } = await import('../server.ts');
+  const [{ createApp }, { saveInspection }] = await Promise.all([import('../server.ts'), import('../server/db/store.ts')]);
   const server = createApp().listen(0);
   const inspectionId = 'http-isolation-' + randomUUID();
   try {
@@ -69,5 +73,6 @@ test('HTTP auth, cross-principal IDOR isolation, and burst throttling', { skip: 
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await import('../server/db/store.ts').then(({ deleteInspection }) => deleteInspection(inspectionId, 'reviewer_a'));
+    await rm(dataDir, { recursive: true, force: true });
   }
 });
