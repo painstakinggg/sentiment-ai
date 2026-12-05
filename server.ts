@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRateLimit, isPlainObject, resolveAccessPrincipal, validateInspectionInput } from './server/security.ts';
@@ -34,7 +34,6 @@ function principalId(req: Request): string { return (req as Request & { principa
 export function createApp() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '1mb', strict: true }));
   const apiRateLimit = createRateLimit(60_000, 10);
   const authRateLimit = createRateLimit(5 * 60_000, 10);
 
@@ -51,6 +50,8 @@ export function createApp() {
     }
     next();
   });
+
+  app.use(express.json({ limit: '1mb', strict: true }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, service: 'sentiment-ai' });
