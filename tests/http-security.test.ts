@@ -1,12 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { isSupabaseConfigured, saveInspection } from '../server/db/store.ts';
+import type { InspectionRecord } from '../src/types/inspection.ts';
 
-test('protected API rejects anonymous callers and throttles a 20-request burst', async () => {
-  process.env.VERCEL = '1';
-  process.env.SENTIMENT_AI_ACCESS_TOKEN = 'sentinel-test-token-' + 'x'.repeat(32);
-  delete process.env.SENTIMENT_AI_ACCESS_TOKENS;
+test('HTTP auth, cross-principal IDOR isolation, and burst throttling', { skip: isSupabaseConfigured() }, async () => {
+  process.env.NODE_ENV = 'test';
+  delete process.env.VERCEL;
+  const tokenA = 'reviewer-a-' + 'a'.repeat(40);
+  const tokenB = 'reviewer-b-' + 'b'.repeat(40);
+  process.env.SENTIMENT_AI_ACCESS_TOKENS = JSON.stringify({ reviewer_a: tokenA, reviewer_b: tokenB });
+  delete process.env.SENTIMENT_AI_ACCESS_TOKEN;
+
   const { createApp } = await import('../server.ts');
   const server = createApp().listen(0);
+  const inspectionId = 'http-isolation-' + randomUUID();
   try {
     await new Promise<void>((resolve, reject) => {
       server.once('listening', resolve);
@@ -16,15 +24,39 @@ test('protected API rejects anonymous callers and throttles a 20-request burst',
     if (!address || typeof address === 'string') throw new Error('Test server did not bind to a TCP port.');
     const base = 'http://127.0.0.1:' + address.port;
 
+    const record = { id: inspectionId, createdAt: new Date().toISOString() } as InspectionRecord;
+    await saveInspection(record, 'reviewer_a');
+
     const anonymous = await fetch(base + '/api/inspections');
     assert.equal(anonymous.status, 401);
+
+    const ownerRead = await fetch(base + '/api/inspections/' + inspectionId, {
+      headers: { Authorization: 'Bearer ' + tokenA },
+    });
+    assert.equal(ownerRead.status, 200);
+
+    const otherUserRead = await fetch(base + '/api/inspections/' + inspectionId, {
+      headers: { Authorization: 'Bearer ' + tokenB },
+    });
+    assert.equal(otherUserRead.status, 404);
+
+    const otherUserDelete = await fetch(base + '/api/inspections/' + inspectionId, {
+      method: 'DELETE',
+      headers: { Authorization: 'Bearer ' + tokenB },
+    });
+    assert.equal(otherUserDelete.status, 404);
+
+    const ownerReadAfterAttempt = await fetch(base + '/api/inspections/' + inspectionId, {
+      headers: { Authorization: 'Bearer ' + tokenA },
+    });
+    assert.equal(ownerReadAfterAttempt.status, 200);
 
     const results: number[] = [];
     for (let i = 0; i < 20; i++) {
       const response = await fetch(base + '/api/inspections/run', {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer ' + process.env.SENTIMENT_AI_ACCESS_TOKEN,
+          Authorization: 'Bearer ' + tokenA,
           'Content-Type': 'application/json',
         },
         body: '{}',
@@ -36,5 +68,6 @@ test('protected API rejects anonymous callers and throttles a 20-request burst',
     assert.ok(results.every((status) => status === 400 || status === 429));
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    await import('../server/db/store.ts').then(({ deleteInspection }) => deleteInspection(inspectionId, 'reviewer_a'));
   }
 });
