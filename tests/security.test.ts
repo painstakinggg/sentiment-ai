@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRateLimit, isPlainObject, resolveAccessPrincipal, validateInspectionInput } from '../server/security.ts';
+
+test('separate access tokens resolve to separate principals', () => {
+  const previous = process.env.SENTIMENT_AI_ACCESS_TOKENS;
+  process.env.SENTIMENT_AI_ACCESS_TOKENS = JSON.stringify({
+    reviewer_a: 'a'.repeat(40),
+    reviewer_b: 'b'.repeat(40),
+  });
+  try {
+    assert.deepEqual(resolveAccessPrincipal('a'.repeat(40)), { id: 'reviewer_a' });
+    assert.deepEqual(resolveAccessPrincipal('b'.repeat(40)), { id: 'reviewer_b' });
+    assert.equal(resolveAccessPrincipal('c'.repeat(40)), null);
+  } finally {
+    if (previous === undefined) delete process.env.SENTIMENT_AI_ACCESS_TOKENS;
+    else process.env.SENTIMENT_AI_ACCESS_TOKENS = previous;
+  }
+});
+
+test('rate limiter rejects requests after the configured burst threshold', () => {
+  const check = createRateLimit(60_000, 3);
+  assert.equal(check('client-a', 1_000).allowed, true);
+  assert.equal(check('client-a', 1_001).allowed, true);
+  assert.equal(check('client-a', 1_002).allowed, true);
+  const blocked = check('client-a', 1_003);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSeconds > 0);
+  assert.equal(check('client-b', 1_003).allowed, true);
+});
+
+test('inspection payload validation rejects malformed and oversized input', () => {
+  assert.equal(isPlainObject({ repo: 'owner/repo' }), true);
+  assert.equal(isPlainObject([]), false);
+  assert.deepEqual(validateInspectionInput({ repo: 'owner/repo', selectedPaths: ['src/index.ts'] }), {
+    repo: 'owner/repo', branch: '', selectedPaths: ['src/index.ts'],
+  });
+  assert.equal(validateInspectionInput({ repo: 'x'.repeat(256) }), null);
+  assert.equal(validateInspectionInput({ repo: 'owner/repo', selectedPaths: Array(101).fill('src/a.ts') }), null);
+  assert.equal(validateInspectionInput({ repo: 'owner/repo', selectedPaths: ['x'.repeat(501)] }), null);
+});
