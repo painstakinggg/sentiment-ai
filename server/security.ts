@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export interface AuthPrincipal {
   id: string;
@@ -31,7 +32,7 @@ export function resolveAccessPrincipal(supplied: unknown): AuthPrincipal | null 
   return null;
 }
 
-export function createRateLimit(windowMs: number, maxRequests: number) {
+function createLocalRateLimit(windowMs: number, maxRequests: number) {
   const hits = new Map<string, { count: number; resetAt: number }>();
   return (key: string, now = Date.now()): { allowed: boolean; retryAfterSeconds: number } => {
     let entry = hits.get(key);
@@ -47,6 +48,38 @@ export function createRateLimit(windowMs: number, maxRequests: number) {
       for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
     }
     return { allowed: true, retryAfterSeconds: 0 };
+  };
+}
+
+let rateLimitClient: SupabaseClient | null = null;
+function getRateLimitClient(): SupabaseClient | null {
+  const url = process.env.SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) return null;
+  if (!rateLimitClient) {
+    rateLimitClient = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  }
+  return rateLimitClient;
+}
+
+export function createRateLimit(windowMs: number, maxRequests: number) {
+  const localCheck = createLocalRateLimit(windowMs, maxRequests);
+  return async (key: string): Promise<{ allowed: boolean; retryAfterSeconds: number }> => {
+    const client = getRateLimitClient();
+    if (!client) return localCheck(key);
+    const bucketKey = crypto.createHash('sha256').update(key).digest('hex');
+    const { data, error } = await client.rpc('consume_rate_limit', {
+      p_bucket_key: bucketKey,
+      p_window_seconds: Math.ceil(windowMs / 1000),
+      p_max_requests: maxRequests,
+    });
+    if (error) throw new Error('Shared request throttling is unavailable.');
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row || typeof row.allowed !== 'boolean') throw new Error('Shared request throttling returned an invalid response.');
+    return {
+      allowed: row.allowed,
+      retryAfterSeconds: Math.max(1, Number(row.retry_after_seconds) || 1),
+    };
   };
 }
 
