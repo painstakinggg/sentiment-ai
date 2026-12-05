@@ -235,6 +235,7 @@ export function createApp() {
 
     const startedAtMs = Date.now();
     const inspectionId = `insp-${crypto.randomUUID().slice(0, 8)}`;
+    let record: InspectionRecord | null = null;
 
     try {
       const repoInput = typeof req.body?.repo === 'string' ? req.body.repo : '';
@@ -300,7 +301,7 @@ export function createApp() {
         },
       };
 
-      const record: InspectionRecord = {
+      record = {
         id: inspectionId,
         origin: 'live_github',
         repository: info,
@@ -323,6 +324,7 @@ export function createApp() {
         },
       };
 
+      await saveInspection(record);
       emit('init', { inspection: record });
 
       const result = await executeLangGraphInspection({
@@ -355,7 +357,25 @@ export function createApp() {
       res.end();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Inspection pipeline failed.';
-      emit('error_event', { error: message });
+      if (record) {
+        record.status = 'failed';
+        record.errorMessage = message;
+        record.completedAt = new Date().toISOString();
+        record.durationMs = Date.now() - startedAtMs;
+        for (const agent of Object.values(record.agents)) {
+          if (agent.status === 'running' || agent.status === 'queued') {
+            agent.status = 'failed';
+            agent.error = message;
+            agent.completedAt = record.completedAt;
+          }
+        }
+        try {
+          await saveInspection(record);
+        } catch (persistError) {
+          console.error('Failed to persist failed inspection:', persistError);
+        }
+      }
+      emit('error_event', { error: message, inspectionId });
       res.end();
     }
   });
