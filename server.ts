@@ -8,6 +8,7 @@ import type {
   AgentRole,
   InspectionRecord,
   IntegrationStatus,
+  InspectionSettings,
 } from './src/types/inspection.ts';
 import {
   fetchFileContents,
@@ -141,7 +142,7 @@ export function createApp() {
   });
 
   app.put('/api/settings', async (req: Request, res: Response) => {
-    const updated = await updateSettings(isPlainObject(req.body) ? req.body : {}, principalId(req));
+    const updated = await updateSettings(isPlainObject(req.body) ? req.body as Partial<InspectionSettings> : {}, principalId(req));
     res.json(updated);
   });
 
