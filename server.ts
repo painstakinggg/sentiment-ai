@@ -108,7 +108,7 @@ export function createApp() {
       supabaseConfigured,
       gitleaksCliAvailable,
       semgrepCliAvailable,
-      vercelCompatible: Boolean(supabaseConfigured && process.env.SENTIMENT_AI_ACCESS_TOKEN?.trim()),
+      vercelCompatible: Boolean(supabaseConfigured && (process.env.SENTIMENT_AI_ACCESS_TOKEN?.trim() || process.env.SENTIMENT_AI_ACCESS_TOKENS?.trim())),
       persistenceMode: supabaseConfigured ? 'supabase' : 'local_file_store',
       defaultModel: resolveFreeTierModel(settings.model),
       availableModels: [
