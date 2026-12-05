@@ -50,7 +50,7 @@ export function parseRepoInput(input: string): { owner: string; repo: string } {
       throw new Error('Only github.com repository URLs are supported.');
     }
     const parts = parsed.pathname.split('/').filter(Boolean);
-    if (parts.length < 2) {
+    if (parts.length !== 2) {
       throw new Error('GitHub URL must include owner and repository name.');
     }
     owner = parts[0];
