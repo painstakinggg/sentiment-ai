@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { InspectionFinding, Severity } from '../../src/types/inspection.ts';
 import type { FetchedRepoFile } from '../services/github.ts';
+import { redactSensitiveText } from '../security/redaction.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -97,7 +98,7 @@ function extractSnippet(lines: string[], lineIndex: number): string {
   const end = Math.min(lines.length, lineIndex + 2);
   return lines
     .slice(start, end)
-    .map((l, idx) => `${start + idx + 1}: ${l}`)
+    .map((l, idx) => `${start + idx + 1}: ${redactSensitiveText(l)}`)
     .join('\n');
 }
 
@@ -197,14 +198,14 @@ export async function runSemgrepScan(
         agent: 'security_inspector',
         sourceTool: 'semgrep_cli',
         ruleId: item.check_id,
-        description: item.extra?.message || `Semgrep rule ${item.check_id} matched in ${relPath}.`,
+        description: redactSensitiveText(item.extra?.message || `Semgrep rule ${item.check_id} matched in ${relPath}.`),
         recommendation: 'Review the flagged AST pattern and apply input validation or secure API alternatives.',
         confidence: 'Verified',
         evidence: {
           filePath: relPath,
           lineStart,
           lineEnd,
-          snippet: item.extra?.lines || `Lines ${lineStart}-${lineEnd}`,
+          snippet: redactSensitiveText(item.extra?.lines || `Lines ${lineStart}-${lineEnd}`),
           commitOrBranch: branch,
         },
       };

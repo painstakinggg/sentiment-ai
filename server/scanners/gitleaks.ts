@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { InspectionFinding } from '../../src/types/inspection.ts';
 import type { FetchedRepoFile } from '../services/github.ts';
+import { redactSensitiveText } from '../security/redaction.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -90,7 +91,7 @@ function extractSnippet(lines: string[], lineIndex: number): string {
   const end = Math.min(lines.length, lineIndex + 2);
   return lines
     .slice(start, end)
-    .map((l, idx) => `${start + idx + 1}: ${l}`)
+    .map((l, idx) => `${start + idx + 1}: ${redactSensitiveText(l)}`)
     .join('\n');
 }
 
