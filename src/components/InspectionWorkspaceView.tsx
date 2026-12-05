@@ -125,6 +125,12 @@ export function InspectionWorkspaceView({
         </div>
       )}
 
+      {inspection.meta.treeTruncated && (
+        <div role="status" className="border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-200">
+          GitHub marked this recursive repository tree as truncated. The inspection may not cover every repository file, so a clean result must not be interpreted as a complete repository-wide pass.
+        </div>
+      )}
+
       {/* Four Agents Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[#232730] border border-[#232730] rounded-md overflow-hidden">
         {AGENT_ORDER.map(({ role, Icon }) => {
