@@ -119,7 +119,9 @@ begin
     (v_count <= p_max_requests),
     greatest(1, ceil(extract(epoch from (v_expires_at - now())))::integer);
 
-  delete from public.rate_limit_buckets where expires_at < now() - interval '2 hours';
+  if v_count = 1 then
+    delete from public.rate_limit_buckets where expires_at < now() - interval '2 hours';
+  end if;
 end;
 $$;
 
