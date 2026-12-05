@@ -19,6 +19,10 @@ test('separate access tokens resolve to separate principals', () => {
 });
 
 test('rate limiter rejects requests after the configured burst threshold', async () => {
+  const previousUrl = process.env.SUPABASE_URL;
+  const previousKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   const check = createRateLimit(60_000, 3);
   assert.equal((await check('client-a')).allowed, true);
   assert.equal((await check('client-a')).allowed, true);
@@ -27,6 +31,8 @@ test('rate limiter rejects requests after the configured burst threshold', async
   assert.equal(blocked.allowed, false);
   assert.ok(blocked.retryAfterSeconds > 0);
   assert.equal((await check('client-b')).allowed, true);
+  if (previousUrl !== undefined) process.env.SUPABASE_URL = previousUrl;
+  if (previousKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = previousKey;
 });
 
 test('inspection payload validation rejects malformed and oversized input', () => {
